@@ -178,7 +178,7 @@ function unw2def(
 
     # Estimate unwrapping error and atmospheric delays
     unwerr_list = unwrapping_error(wid, len, masked_list)
-    atmerr_list = common_scene_stack(wid, len, masked_list)
+    atmerr_list = common_scene_stack(wid, len, ref_col, ref_row, masked_list)
 
     # Apply constraints and run SBAS and stacking
     sbas_pairs = sbas_list(max_dt, max_err, max_atm, unwerr_list, atmerr_list)

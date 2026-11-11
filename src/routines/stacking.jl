@@ -97,10 +97,43 @@ function stacking(
 end
 
 """
-Stacking with outlier rejection
+    stacking_mad(
+        wid::Int,
+        len::Int,
+        ref_col::Int,
+        ref_row::Int,
+        intlist::String;
+        wavelength::Real=5.55
+    )
 
-Common scene (k) sum over all pairs (n):
-    v_k = sum(|d_kn|) / sum(|dt_kn|)
+Stacking with pixel-wise outlier rejection of scenes with large atmospheric 
+noise.
+
+Computes the linear deformation rate [cm/year] using stacking as:
+    v = lambda/(4*pi) * sum(psi)/sum(dt)
+
+Also computes the linear deformation rate [cm/year] using linear SBAS as:
+    v = lambda/(4*pi) * sum(psi*dt)/sum(dt^2)
+
+# Positional Arguments
+- `wid`: `Int` width of unwrapped interferograms (in pixels)
+- `len`: `Int` length of unwrapped interferograms (in pixels)
+- `ref_col`: `Int` column location of the reference pixel
+- `ref_row`: `Int` row location of the reference pixel
+- `intlist`: `String` path to the file containing the list of files
+
+# Optional Arguments
+- `wavelength`: `Real` wavelength of sensor (in cm, default is `5.55`)
+
+# Returns
+`stack_rate.un`: file of standard `unwrapped interferogram` format containing 
+the average amplitude (band 1) and the stacking deformation rate (in cm/year, 
+band 2).
+
+`sbas_rate.un`: file of standard `unwrapped interferogram` format containing 
+the average amplitude (band 1) and the linear-SBAS deformation rate (in 
+cm/year, band 2). This is the OLS fit through the origin over the 
+interferogram pairs.
 """
 function stacking_mad(
     wid::Int,
