@@ -86,6 +86,10 @@ function sbas(
     wavelength::Float64=5.55
 )
 
+    # Greetings
+    println()
+    println("===== SBAS time series =====")
+
     # Compile information about the dataset and individual interferograms
     ints, data = metadata(wid, len, intlist)
 

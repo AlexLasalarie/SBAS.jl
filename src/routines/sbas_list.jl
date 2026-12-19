@@ -117,5 +117,6 @@ function sbas_list(
             end
         end
     end
+    println("Wrote list of interferograms to $(path_out)")
     return path_out
 end

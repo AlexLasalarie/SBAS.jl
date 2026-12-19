@@ -2,8 +2,10 @@
     common_scene_stack(
         wid::Int,
         len::Int,
+        ref_col::Int,
+        ref_row::Int,
         intlist::String;
-        dtmax::Int=60,
+        dtmax::Int=120,
         name_out::String="atmospheric_delays"
     )
 
@@ -27,8 +29,8 @@ function common_scene_stack(
     len::Int,
     ref_col::Int,
     ref_row::Int,
-    intlist::String,
-    dtmax::Int=60;
+    intlist::String;
+    dtmax::Int=120,
     name_out::String="atmospheric_delays"
 )
     # Read list of files
@@ -40,9 +42,13 @@ function common_scene_stack(
     psi = Matrix{Float32}(undef, len, wid)
     css = Matrix{Float32}(undef, len, wid)
     amp_sum = Matrix{Float32}(undef, len, wid)
-    Matm = zeros(Float32, data.nacq, data.nacq)
     int_stds = zeros(Float32, data.nacq, data.nacq)
     date_strs = Vector{String}(undef, data.nacq)
+    cnt = Matrix{Float32}(undef, len, wid)
+
+    # Greetings
+    println()
+    println("===== Computing common scene stacks ======")
 
     # Create the output directory
     outputdir = joinpath(data.dir, "common_scene_stacks")
@@ -52,7 +58,6 @@ function common_scene_stack(
     mkdir(outputdir)
 
     # Compute common scene stack
-    println("Computing stacks...")
     css_list = Vector{Float32}(undef, data.nacq)
     paths = Vector{String}(undef, data.nacq)
     for (k, scene) in enumerate(data.scenes)
@@ -60,90 +65,100 @@ function common_scene_stack(
         # Reset
         fill!(css, Float32(0.0))
         fill!(amp_sum, Float32(0.0))
+        fill!(cnt, Float32(0.0))
 
-        # Forward sum
-        fcnt = 0
+        # Running sum
         for int in ints
-            # Guard against flipped pairs
-            if (int.idx2 != k) || (int.dt > dtmax)
-                continue
+            if ((int.idx1 == k) || (int.idx2 == k)) && (int.dt <= dtmax)
+
+                # Read data
+                read_unw_igram!(raw, amp, psi, int.name)
+                for (i, val) in enumerate(psi)
+                    if !iszero(val)
+                        cnt[i] += 1.0f0
+                    end
+                end
+                calibrate!(psi, ref_row, ref_col)
+
+                # Guard against flipped pairs
+                if int.flip
+                    psi .*= -1.0f0
+                end
+
+                # Add to stack
+                amp_sum .+= amp
+                if int.idx1 == k
+                    css .+= psi
+                else
+                    css .-= psi
+                end
             end
-            fcnt += 1
-            read_unw_igram!(raw, amp, psi, int.name)
-            calibrate!(psi, ref_row, ref_col)
-            if int.flip
-                psi .*= Float32(-1.0)
-            end
-            css .-= psi
-            amp_sum .+= amp
         end
 
-        # Backward sum
-        bcnt = 0
-        for int in ints
-            # Guard against flipped pairs
-            if (int.idx1 != k) || (int.dt > dtmax)
-                continue
+        # Mean
+        for (i, cnt_i) in enumerate(cnt)
+            if iszero(cnt_i)
+                amp_sum[i] = 0.0f0
+                css[i] = 0.f0
+            else
+                amp_sum[i] /= cnt_i
+                css[i] /= cnt_i
             end
-            bcnt += 1
-            read_unw_igram!(raw, amp, psi, int.name)
-            calibrate!(psi, ref_row, ref_col)
-            if int.flip
-                psi .*= Float32(-1.0)
-            end
-            css .+= psi
-            amp_sum .+= amp
         end
+
+        # # Forward sum
+        # fcnt = 0
+        # for int in ints
+        #     # Guard against flipped pairs
+        #     if (int.idx2 != k) || (int.dt > dtmax)
+        #         continue
+        #     end
+        #     fcnt += 1
+        #     read_unw_igram!(raw, amp, psi, int.name)
+        #     for k in eachindex(psi)
+        #         if !iszero(psi[k])
+        #             isvalid[k] += 1.0f0
+        #         end
+        #     end
+        #     calibrate!(psi, ref_row, ref_col)
+        #     if int.flip
+        #         psi .*= Float32(-1.0)
+        #     end
+        #     css .-= psi
+        #     amp_sum .+= amp
+        # end
+        #
+        # # Backward sum
+        # bcnt = 0
+        # for int in ints
+        #     # Guard against flipped pairs
+        #     if (int.idx1 != k) || (int.dt > dtmax)
+        #         continue
+        #     end
+        #     bcnt += 1
+        #     read_unw_igram!(raw, amp, psi, int.name)
+        #     calibrate!(psi, ref_row, ref_col)
+        #     if int.flip
+        #         psi .*= Float32(-1.0)
+        #     end
+        #     css .+= psi
+        #     amp_sum .+= amp
+        # end
+        # if (fcnt + bcnt) > 0
+        #     css ./= (fcnt + bcnt)
+        #     amp_sum ./= (fcnt + bcnt)
+        # else
+        #     fill!(css, zero(Float32))
+        #     fill!(amp_sum, zero(Float32))
+        # end
 
         # Result
         date_str = Dates.format(scene, "yyyymmdd")
         date_strs[k] = date_str
         paths[k] = joinpath(outputdir, "$(date_str).un")
-        if (fcnt + bcnt) > 0
-            css ./= (fcnt + bcnt)
-            amp_sum ./= (fcnt + bcnt)
-        else
-            fill!(css, zero(Float32))
-            fill!(amp_sum, zero(Float32))
-        end
         write_unw_igram!(raw, paths[k], amp_sum, css)
         css_list[k] = std(css)
-
-        # Compute LOO solutions
-        n = fcnt + bcnt
-        if n > 1
-            for int in ints
-                if int.dt > dtmax
-                    continue
-                end
-
-                # Determine contribution and neighboring acquisition
-                if int.idx2 == k
-                    neighbor = int.idx1
-                    sign = -1f0
-                elseif int.idx1 == k
-                    neighbor = int.idx2
-                    sign = 1f0
-                else
-                    continue
-                end
-
-                # Read interferogram
-                read_unw_igram!(raw, amp, psi, int.name)
-                calibrate!(psi, ref_row, ref_col)
-                if int.flip
-                    psi .*= -1f0
-                end
-                psi .*= sign
-                dif_sum = zero(Float32)
-                for idx in eachindex(psi)
-                    dif = (psi[idx] - css[idx]) / (n - 1)
-                    dif_sum += dif * dif
-                end
-                influence = dif_sum / (len * wid)
-                Matm[k, neighbor] = sqrt(influence)
-            end
-        end
+        println("$date_str => $(paths[k])")
     end
 
     # Standard deviation of interferograms
@@ -159,22 +174,6 @@ function common_scene_stack(
     open(path_out, "w") do io
         for (k, val) in enumerate(css_list)
             println(io, "$(paths[k]) $(val)")
-        end
-    end
-
-    # Write influence matrix to CSV
-    influence_out = joinpath(data.dir, "css_influence_matrix.csv")
-    println("Writing influence matrix to $influence_out")
-    open(influence_out, "w") do io
-        # Header
-        println(io, "scene, ", join(date_strs, ", "))
-        # Matrix rows
-        for i in 1:data.nacq
-            print(io, date_strs[i])
-            for j in 1:data.nacq
-                print(io, ", ", Matm[i, j])
-            end
-            println(io)
         end
     end
 

@@ -31,6 +31,10 @@ function unwrapping_error(
     psi = Matrix{Float32}(undef, len, wid)
     valid = BitMatrix(undef, len, wid)
 
+    # Greetings
+    println()
+    println("===== Computing unwrapping error =====")
+
     # Read list of files
     @assert isfile(intlist) "$intlist is not a valid file"
     paths = Vector{String}()
@@ -50,12 +54,12 @@ function unwrapping_error(
     dirpath = dirname(paths[1])
 
     # Compute total unwrapping error
-    println("Computing unwrapping error...")
     errors = Vector{Float32}(undef, nint)
     for (k, path) in enumerate(paths)
         read_unw_igram!(raw, amp, psi, path)
         valid .= amp .> 0
         errors[k] = unw_err_edge(psi, valid)
+        println("$path $(errors[k])")
     end
 
     # Output the error to file
